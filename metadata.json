@@ -1,0 +1,6 @@
+{
+  "name": "Nexora Helix Project Billing",
+  "description": "Futuristic, professional project billing generator and PDF export for Nexora Helix - Orchestrating Autonomous Intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
