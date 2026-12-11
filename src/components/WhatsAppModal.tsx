@@ -9,6 +9,7 @@ interface WhatsAppModalProps {
   details: ProjectDetails;
   components: BillingComponent[];
   summary: BillingSummary;
+  onWhatsAppSent?: () => void;
 }
 
 export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
@@ -17,6 +18,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
   details,
   components,
   summary,
+  onWhatsAppSent,
 }) => {
   const [recipientPhone, setRecipientPhone] = useState('');
   const [copied, setCopied] = useState(false);
@@ -85,6 +87,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
 
     const encoded = encodeURIComponent(messageText);
     const url = `https://wa.me/${clean}?text=${encoded}`;
+    onWhatsAppSent?.();
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 

@@ -8,6 +8,7 @@ interface EmailModalProps {
   projectName: string;
   finalAmount: string;
   getPdfBase64: () => Promise<string | null>;
+  onEmailSent?: (recipientEmail: string) => void;
 }
 
 export const EmailModal: React.FC<EmailModalProps> = ({
@@ -17,6 +18,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
   projectName,
   finalAmount,
   getPdfBase64,
+  onEmailSent,
 }) => {
   const [email, setEmail] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -59,6 +61,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
       }
 
       setStatus('success');
+      onEmailSent?.(email);
       setTimeout(() => {
         onClose();
         setStatus('idle');

@@ -5,6 +5,8 @@ import { createServer as createViteServer } from 'vite';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import dns from 'dns';
+import healthHandler from './api/health';
+import billingHistoryHandler from './api/billing-history';
 
 // Ensure IPv4 lookup takes precedence to avoid connection hangs on cloud container networks
 try {
@@ -41,13 +43,8 @@ app.get(['/logo.jpge', '/logo.jpeg', '/logo.jpg'], (req, res) => {
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 // API routes
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'Nexora Helix Billing Engine',
-    whatsapp: '+91 7200621273',
-  });
-});
+app.all('/api/health', (req, res) => healthHandler(req, res));
+app.all('/api/billing-history', (req, res) => billingHistoryHandler(req, res));
 
 // Endpoint to persist uploaded logo to server disk as nexora-helix-logo
 app.post('/api/save-logo', (req, res) => {

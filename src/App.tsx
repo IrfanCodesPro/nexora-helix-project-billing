@@ -3,13 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
-import { BillingComponent, ProjectDetails, BillingSummary } from './types';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import {
+  BillingComponent,
+  ProjectDetails,
+  BillingSummary,
+  BillingHistoryRecord,
+  BillingChannel,
+  BillingStatus,
+} from './types';
 import { Header } from './components/Header';
 import { ProjectDetailsForm } from './components/ProjectDetailsForm';
 import { ComponentTable } from './components/ComponentTable';
 import { BillTotals } from './components/BillTotals';
 import { BillPreview } from './components/BillPreview';
+import { BillingHistory } from './components/BillingHistory';
 import { Footer } from './components/Footer';
 import { EmailModal } from './components/EmailModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
@@ -17,17 +25,27 @@ import { LogoManager } from './components/LogoManager';
 import { NexoraHelixSvg } from './components/NexoraHelixSvg';
 import { exportToPDF, generatePDFDocument } from './utils/pdfExport';
 import { formatCurrency } from './utils/formatters';
+import {
+  DbHealthStatus,
+  deleteBillingHistoryRecord,
+  fetchBillingHistory,
+  saveBillingHistoryRecord,
+  updateBillingHistoryStatus,
+} from './utils/billingHistoryApi';
 import { PERMANENT_LOGO_BASE64 } from './constants/logoData';
 import confetti from 'canvas-confetti';
-import { 
-  Download, 
-  Mail, 
-  RotateCcw, 
-  FileText, 
-  CheckCircle2, 
+import {
+  Download,
+  Mail,
+  RotateCcw,
+  FileText,
+  CheckCircle2,
   Loader2,
   Sparkles,
-  MessageSquare
+  MessageSquare,
+  History,
+  BookmarkPlus,
+  LayoutDashboard,
 } from 'lucide-react';
 
 // Default initial state matching the exact prompt example
@@ -91,6 +109,17 @@ export default function App() {
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<'generator' | 'history'>('generator');
+  const [historyRecords, setHistoryRecords] = useState<BillingHistoryRecord[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [dbStatus, setDbStatus] = useState<DbHealthStatus | null>(null);
+  const [isSavingHistory, setIsSavingHistory] = useState(false);
+
+  const currentDocId = useMemo(
+    () => `NXH-${Math.abs((details.projectName || '').length * 37 + 1042)}`,
+    [details.projectName]
+  );
 
   // Instant calculation of overall price, total discount, and final price
   const summary: BillingSummary = useMemo(() => {
@@ -122,6 +151,118 @@ export default function App() {
       setToastMessage(null);
     }, 4000);
   }, []);
+
+  // Load billing history from MongoDB Atlas
+  const loadBillingHistory = useCallback(async (checkDb = false) => {
+    setIsHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const result = await fetchBillingHistory({ check: checkDb });
+      setHistoryRecords(result.records);
+      if (result.db) {
+        setDbStatus(result.db);
+      }
+    } catch (err: any) {
+      setHistoryError(err?.message || 'Unable to load billing history');
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBillingHistory(true);
+  }, [loadBillingHistory]);
+
+  // Persist current bill snapshot to MongoDB Atlas
+  const persistBillToHistory = useCallback(
+    async (
+      channel: BillingChannel,
+      options?: { recipientEmail?: string; silent?: boolean }
+    ) => {
+      setIsSavingHistory(true);
+      try {
+        const record = await saveBillingHistoryRecord({
+          docId: currentDocId,
+          clientName: details.clientName,
+          projectName: details.projectName,
+          date: details.date,
+          clientEmail: details.clientEmail,
+          recipientEmail: options?.recipientEmail,
+          logoPreset: details.logoPreset,
+          logoFileName: details.logoFileName,
+          customLogoUrl: details.customLogoUrl,
+          components,
+          themeMode,
+          channel,
+        });
+        setHistoryRecords((prev) => [record, ...prev]);
+        setHistoryError(null);
+        if (!options?.silent) {
+          showToast(`Saved to MongoDB Billing History (${record.docId})`);
+        }
+      } catch (err: any) {
+        console.error('Failed to save billing history:', err);
+        if (!options?.silent) {
+          showToast(err?.message || 'Failed to save bill to MongoDB');
+        }
+      } finally {
+        setIsSavingHistory(false);
+      }
+    },
+    [components, currentDocId, details, showToast, themeMode]
+  );
+
+  const handleUpdateHistoryStatus = useCallback(
+    async (id: string, status: BillingStatus) => {
+      try {
+        const updated = await updateBillingHistoryStatus(id, status);
+        setHistoryRecords((prev) =>
+          prev.map((item) => (item._id === id ? updated : item))
+        );
+        showToast(`Invoice marked as ${status.toUpperCase()}`);
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to update status');
+      }
+    },
+    [showToast]
+  );
+
+  const handleDeleteHistoryRecord = useCallback(
+    async (id: string) => {
+      try {
+        await deleteBillingHistoryRecord(id);
+        setHistoryRecords((prev) => prev.filter((item) => item._id !== id));
+        showToast('Removed record from Billing History');
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to delete record');
+      }
+    },
+    [showToast]
+  );
+
+  const handleLoadHistoryRecord = useCallback(
+    (record: BillingHistoryRecord) => {
+      setDetails((prev) => ({
+        ...prev,
+        clientName: record.clientName,
+        projectName: record.projectName,
+        date: record.date,
+        clientEmail: record.clientEmail || record.recipientEmail || '',
+        logoPreset: record.logoPreset || prev.logoPreset,
+        logoFileName: record.logoFileName || prev.logoFileName,
+        customLogoUrl: record.customLogoUrl || prev.customLogoUrl || '/logo.jpge',
+      }));
+      if (record.components?.length) {
+        setComponents(record.components);
+      }
+      if (record.themeMode) {
+        setThemeMode(record.themeMode);
+      }
+      setActiveView('generator');
+      showToast(`Loaded ${record.docId} into Billing Generator`);
+    },
+    [showToast]
+  );
 
   // Component manipulation handlers
   const handleAddComponent = () => {
@@ -224,6 +365,7 @@ export default function App() {
         onSuccess: () => {
           setIsGeneratingPDF(false);
           showToast(`PDF downloaded: ${filename}`);
+          void persistBillToHistory('pdf', { silent: true });
 
           // Celebratory futuristic particles
           try {
@@ -272,14 +414,61 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Quick Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-cyan-500/15">
-          <div className="flex items-center gap-2 text-xs font-code text-cyan-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>CALCULATION ENGINE: ACTIVE</span>
-            <span className="text-slate-700">//</span>
-            <span className="text-slate-400">ZERO TAX MODE</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center bg-[#030814] border border-cyan-500/25 rounded-lg p-1 text-xs font-tech">
+              <button
+                type="button"
+                onClick={() => setActiveView('generator')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded uppercase tracking-wider transition-all cursor-pointer ${
+                  activeView === 'generator'
+                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+                    : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-cyan-400" />
+                BILL GENERATOR
+              </button>
+              <button
+                id="billing-history-tab-btn"
+                type="button"
+                onClick={() => {
+                  setActiveView('history');
+                  void loadBillingHistory();
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded uppercase tracking-wider transition-all cursor-pointer ${
+                  activeView === 'history'
+                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+                    : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+              >
+                <History className="w-3.5 h-3.5 text-cyan-400" />
+                BILLING HISTORY
+                <span className="ml-1 px-1.5 py-0.2 rounded bg-cyan-950/90 border border-cyan-500/35 text-[10px] font-code text-cyan-300">
+                  {historyRecords.length}
+                </span>
+              </button>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-2 text-xs font-code text-cyan-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>CALCULATION ENGINE: ACTIVE</span>
+              <span className="text-slate-700">//</span>
+              <span className="text-slate-400">ZERO TAX MODE</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void persistBillToHistory('manual')}
+              disabled={isSavingHistory}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-tech uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+              title="Save current bill to MongoDB Atlas Billing History"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5 text-cyan-300" />
+              {isSavingHistory ? 'SAVING...' : 'SAVE TO HISTORY'}
+            </button>
+
             <button
               type="button"
               onClick={handleResetToExample}
@@ -349,13 +538,27 @@ export default function App() {
                 LIVE SYNCHRONIZED
               </span>
               <span className="text-slate-400 text-[10px] mt-0.5">
-                DOC ID: NXH-{Math.abs(details.projectName.length * 37 + 1042)}
+                DOC ID: {currentDocId}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Two-column layout on Desktop, stacked on Mobile */}
+        {activeView === 'history' ? (
+          <BillingHistory
+            records={historyRecords}
+            isLoading={isHistoryLoading}
+            error={historyError}
+            dbStatus={dbStatus}
+            onRefresh={() => void loadBillingHistory(true)}
+            onLoadRecord={handleLoadHistoryRecord}
+            onUpdateStatus={handleUpdateHistoryStatus}
+            onDeleteRecord={handleDeleteHistoryRecord}
+            onSaveCurrent={() => persistBillToHistory('manual')}
+            isSavingCurrent={isSavingHistory}
+          />
+        ) : (
+        /* Two-column layout on Desktop, stacked on Mobile */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* LEFT: BILLING FORM (lg:col-span-7) */}
           <section className="lg:col-span-7 space-y-6">
@@ -428,6 +631,19 @@ export default function App() {
                 <Mail className="w-4 h-4 text-cyan-400" />
                 <span>EMAIL</span>
               </button>
+
+              {/* Save to MongoDB History */}
+              <button
+                id="save-history-btn"
+                type="button"
+                onClick={() => void persistBillToHistory('manual')}
+                disabled={isSavingHistory}
+                className="flex items-center justify-center gap-2 py-4 px-5 rounded-xl font-tech font-bold text-xs sm:text-sm uppercase tracking-[0.2em] bg-[#030814] hover:bg-[#07132a] border border-cyan-500/30 hover:border-cyan-400 text-cyan-200 hover:text-white shadow-md active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                title="Save bill snapshot to MongoDB Atlas"
+              >
+                <BookmarkPlus className="w-4 h-4 text-cyan-400" />
+                <span>{isSavingHistory ? 'SAVING' : 'SAVE'}</span>
+              </button>
             </div>
           </section>
 
@@ -455,6 +671,7 @@ export default function App() {
             </div>
           </section>
         </div>
+        )}
       </main>
 
       {/* Footer */}
@@ -467,6 +684,7 @@ export default function App() {
         details={details}
         components={components}
         summary={summary}
+        onWhatsAppSent={() => void persistBillToHistory('whatsapp', { silent: true })}
       />
 
       {/* Email Dispatch Modal */}
@@ -477,6 +695,9 @@ export default function App() {
         projectName={details.projectName}
         finalAmount={formatCurrency(summary.finalPrice)}
         getPdfBase64={getPdfBase64}
+        onEmailSent={(recipientEmail) =>
+          void persistBillToHistory('email', { recipientEmail, silent: true })
+        }
       />
 
       {/* Toast Notification */}
