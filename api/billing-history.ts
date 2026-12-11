@@ -4,8 +4,8 @@ import {
   HttpError,
   listBillingHistory,
   updateBillingHistory,
-} from './_lib/billingHistoryService';
-import { pingMongoDB } from './_lib/mongodb';
+} from './_lib/billingHistoryService.js';
+import { pingMongoDB } from './_lib/mongodb.js';
 
 function parseBody(body: unknown): any {
   if (typeof body === 'string') {

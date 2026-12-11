@@ -11,6 +11,20 @@ export interface DbHealthStatus {
   error?: string;
 }
 
+async function parseJsonResponse(response: Response): Promise<any> {
+  const rawText = await response.text();
+  if (!rawText) {
+    return {};
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      `Server returned HTTP ${response.status} (${response.statusText || 'non-JSON response'}): ${rawText.slice(0, 140)}`
+    );
+  }
+}
+
 export async function fetchBillingHistory(params?: {
   search?: string;
   status?: string;
@@ -23,7 +37,7 @@ export async function fetchBillingHistory(params?: {
 
   const qs = query.toString();
   const response = await fetch(`/api/billing-history${qs ? `?${qs}` : ''}`);
-  const data = await response.json();
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data.success) {
     throw new Error(data.details || data.error || 'Failed to load billing history');
@@ -43,7 +57,7 @@ export async function saveBillingHistoryRecord(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await response.json();
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data.success) {
     throw new Error(data.details || data.error || 'Failed to save billing history');
@@ -61,7 +75,7 @@ export async function updateBillingHistoryStatus(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, status }),
   });
-  const data = await response.json();
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data.success) {
     throw new Error(data.details || data.error || 'Failed to update billing status');
@@ -76,7 +90,7 @@ export async function deleteBillingHistoryRecord(id: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }),
   });
-  const data = await response.json();
+  const data = await parseJsonResponse(response);
 
   if (!response.ok || !data.success) {
     throw new Error(data.details || data.error || 'Failed to delete billing record');

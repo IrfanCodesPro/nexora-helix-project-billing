@@ -1,13 +1,13 @@
 import { ObjectId, WithId } from 'mongodb';
-import {
+import type {
   BillingChannel,
   BillingComponent,
   BillingHistoryPayload,
   BillingHistoryRecord,
   BillingStatus,
   BillingSummary,
-} from '../../src/types';
-import { getBillingHistoryCollection } from './mongodb';
+} from '../../src/types.js';
+import { getBillingHistoryCollection } from './mongodb.js';
 
 interface BillingHistoryDocument {
   _id?: ObjectId;

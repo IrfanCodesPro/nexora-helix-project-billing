@@ -5,8 +5,8 @@ import { createServer as createViteServer } from 'vite';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import dns from 'dns';
-import healthHandler from './api/health';
-import billingHistoryHandler from './api/billing-history';
+import healthHandler from './api/health.js';
+import billingHistoryHandler from './api/billing-history.js';
 
 // Ensure IPv4 lookup takes precedence to avoid connection hangs on cloud container networks
 try {
